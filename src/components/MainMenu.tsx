@@ -57,6 +57,8 @@ export default function MainMenu({
   const scrollLeftStartRef = useRef(0);
   const hasMovedRef = useRef(false);
   const isProgrammaticScroll = useRef(false);
+  const touchStartXRef = useRef(0);
+  const lastWheelTime = useRef(0);
 
   // Intercepting and triggering tearing animation state
   const [tearingCategory, setTearingCategory] = useState<PortfolioCategory | null>(null);
@@ -94,10 +96,10 @@ export default function MainMenu({
     }, 1800);
   };
 
-  // Center-align active selected pack automatically on mount / selection shift
-  useEffect(() => {
-    if (!scrollRef.current) return;
+  // Centering alignment function
+  const triggerCentering = () => {
     const scrollContainer = scrollRef.current;
+    if (!scrollContainer) return;
     const activeItem = scrollContainer.children[activeIndex] as HTMLElement;
 
     if (activeItem) {
@@ -111,12 +113,15 @@ export default function MainMenu({
         behavior: 'smooth',
       });
 
-      const timeoutId = setTimeout(() => {
+      setTimeout(() => {
         isProgrammaticScroll.current = false;
-      }, 600);
-
-      return () => clearTimeout(timeoutId);
+      }, 500);
     }
+  };
+
+  // Center-align active selected pack automatically on mount / selection shift
+  useEffect(() => {
+    triggerCentering();
   }, [activeIndex]);
 
   // Click & Drag implementation for sliding carousel menu on desktop
@@ -124,7 +129,7 @@ export default function MainMenu({
     if (!scrollRef.current) return;
     setIsDragging(true);
     isDraggingRef.current = true;
-    startXRef.current = e.pageX - scrollRef.current.offsetLeft;
+    startXRef.current = e.clientX;
     scrollLeftStartRef.current = scrollRef.current.scrollLeft;
     hasMovedRef.current = false;
   };
@@ -132,26 +137,100 @@ export default function MainMenu({
   const handleMouseMove = (e: React.MouseEvent) => {
     if (!isDraggingRef.current || !scrollRef.current) return;
     e.preventDefault();
-    const x = e.pageX - scrollRef.current.offsetLeft;
-    const walk = (x - startXRef.current) * 1.5; // Slide scroll gain ratio
+    const currentX = e.clientX;
+    const diff = currentX - startXRef.current;
     
-    if (Math.abs(walk) > 5) {
+    if (Math.abs(diff) > 5) {
       hasMovedRef.current = true;
     }
     
-    scrollRef.current.scrollLeft = scrollLeftStartRef.current - walk;
+    // Heavy resistive drag feedback for premium single-step feel
+    scrollRef.current.scrollLeft = scrollLeftStartRef.current - diff * 0.45;
   };
 
-  const handleMouseUpOrLeave = () => {
-    if (isDraggingRef.current) {
-      setIsDragging(false);
-      isDraggingRef.current = false;
+  const handleMouseUpOrLeave = (e: React.MouseEvent) => {
+    if (!isDraggingRef.current) return;
+    setIsDragging(false);
+    isDraggingRef.current = false;
+
+    if (hasMovedRef.current) {
+      const diffX = e.clientX - startXRef.current;
+      const threshold = 55; // pixels to trigger slide transition
+      if (diffX < -threshold) {
+        // Swipe to next card
+        const nextIndex = Math.min(activeIndex + 1, categories.length - 1);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        } else {
+          triggerCentering();
+        }
+      } else if (diffX > threshold) {
+        // Swipe to prev card
+        const nextIndex = Math.max(activeIndex - 1, 0);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        } else {
+          triggerCentering();
+        }
+      } else {
+        triggerCentering();
+      }
+    }
+  };
+
+  // Touch interface events to execute gorgeous, precise swipe-caps
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (!scrollRef.current) return;
+    touchStartXRef.current = e.touches[0].clientX;
+    scrollLeftStartRef.current = scrollRef.current.scrollLeft;
+    hasMovedRef.current = false;
+    isDraggingRef.current = true;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!scrollRef.current || !isDraggingRef.current) return;
+    const currentX = e.touches[0].clientX;
+    const diff = currentX - touchStartXRef.current;
+    if (Math.abs(diff) > 5) {
+      hasMovedRef.current = true;
+    }
+    scrollRef.current.scrollLeft = scrollLeftStartRef.current - diff * 0.45;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!scrollRef.current || !isDraggingRef.current) return;
+    isDraggingRef.current = false;
+
+    if (hasMovedRef.current && e.changedTouches.length > 0) {
+      const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
+      const threshold = 50;
+      if (diffX < -threshold) {
+        const nextIndex = Math.min(activeIndex + 1, categories.length - 1);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        } else {
+          triggerCentering();
+        }
+      } else if (diffX > threshold) {
+        const nextIndex = Math.max(activeIndex - 1, 0);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        } else {
+          triggerCentering();
+        }
+      } else {
+        triggerCentering();
+      }
     }
   };
 
   // Sync scroll snapping layout to active indexed state
   const handleScroll = () => {
-    if (isProgrammaticScroll.current) return;
+    if (isProgrammaticScroll.current || isDraggingRef.current) return;
     if (!scrollRef.current) return;
 
     const container = scrollRef.current;
@@ -176,12 +255,30 @@ export default function MainMenu({
     }
   };
 
-  // Translate vertical wheel scroll to horizontal slide on trackpad/mousewheel
+  // Translate vertical wheel scroll to horizontal slide on trackpad/mousewheel with premium throttle
   const handleWheel = (e: React.WheelEvent) => {
     if (!scrollRef.current) return;
-    if (e.deltaY !== 0) {
-      e.preventDefault();
-      scrollRef.current.scrollLeft += e.deltaY;
+    e.preventDefault();
+    
+    const now = Date.now();
+    if (now - lastWheelTime.current < 450) return; // 450ms smooth transition time lock
+
+    if (Math.abs(e.deltaY) > 8 || Math.abs(e.deltaX) > 8) {
+      lastWheelTime.current = now;
+      const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta > 0) {
+        const nextIndex = Math.min(activeIndex + 1, categories.length - 1);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        }
+      } else {
+        const nextIndex = Math.max(activeIndex - 1, 0);
+        if (nextIndex !== activeIndex) {
+          audioEngine.playTap();
+          onSelectCategory(categories[nextIndex].id);
+        }
+      }
     }
   };
 
@@ -220,16 +317,19 @@ export default function MainMenu({
           <ArrowRight size={16} strokeWidth={2.5} />
         </button>
 
-        {/* Carousel Tracks with Mouse drag bindings */}
+        {/* Carousel Tracks with Mouse drag & Touch swipe bindings */}
         <div
           ref={scrollRef}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUpOrLeave}
           onMouseLeave={handleMouseUpOrLeave}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
           onScroll={handleScroll}
           onWheel={handleWheel}
-          className={`flex gap-6 overflow-x-auto py-10 px-[32%] scrollbar-none snap-x snap-mandatory scroll-smooth w-full select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`flex gap-6 overflow-x-auto py-10 px-12 md:px-[24%] lg:px-[35%] scrollbar-none snap-x snap-mandatory scroll-smooth w-full select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
           style={{
             WebkitOverflowScrolling: 'touch',
           }}
@@ -270,7 +370,7 @@ export default function MainMenu({
                     <img
                       src={cat.imageUrl}
                       alt={`${cat.title} Cover Art`}
-                      className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+                      className="absolute inset-0 w-full h-full object-contain p-3 z-0 pointer-events-none"
                       referrerPolicy="no-referrer"
                     />
                   )}

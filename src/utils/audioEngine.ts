@@ -5,6 +5,7 @@ class AudioEngine {
   private isBgmPlaying = false;
   private bgmNodes: { oscs: OscillatorNode[]; gain: GainNode }[] = [];
   private bgmTimeouts: any[] = [];
+  private bgmAudio: HTMLAudioElement | null = null;
 
   init() {
     if (this.ctx) return;
@@ -18,12 +19,21 @@ class AudioEngine {
     } catch (e) {
       console.warn("Web Audio API is not supported in this environment.", e);
     }
+
+    if (!this.bgmAudio && typeof window !== 'undefined') {
+      this.bgmAudio = new Audio("/music/BGM.mp3");
+      this.bgmAudio.loop = true;
+      this.bgmAudio.volume = 0.35; // optimal preset volume
+    }
   }
 
   setVolume(val: number) {
     this.init();
     if (this.masterVolume && this.ctx) {
       this.masterVolume.gain.setValueAtTime(val * 0.15, this.ctx.currentTime);
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.volume = val * 0.35;
     }
   }
 
@@ -207,18 +217,24 @@ class AudioEngine {
     }, 120);
   }
 
-  // Play high tech loop melody smoothly
+  // Play background music smoothly (prioritizing premium BGM.mp3 with synth fallback)
   startBgm() {
     this.init();
-    if (!this.ctx || !this.masterVolume || this.isBgmPlaying) return;
-    
-    // Resume context if browser blocked it
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
 
+    if (this.isBgmPlaying) return;
     this.isBgmPlaying = true;
-    this.scheduleNextBgmSequence();
+
+    if (this.bgmAudio) {
+      this.bgmAudio.play().catch(e => {
+        console.warn("BGM.mp3 autoplay blocked or failed, falling back to synthesizer.", e);
+        this.scheduleNextBgmSequence();
+      });
+    } else {
+      this.scheduleNextBgmSequence();
+    }
   }
 
   stopBgm() {
@@ -226,6 +242,12 @@ class AudioEngine {
     this.bgmTimeouts.forEach(t => clearTimeout(t));
     this.bgmTimeouts = [];
     
+    if (this.bgmAudio) {
+      try {
+        this.bgmAudio.pause();
+      } catch (e) {}
+    }
+
     this.bgmNodes.forEach(({ oscs, gain }) => {
       try {
         gain.disconnect();

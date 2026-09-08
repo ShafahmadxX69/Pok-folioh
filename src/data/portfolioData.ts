@@ -98,7 +98,7 @@ export const PORTFOLIO_CARDS: PortfolioCard[] = [
   {
     id: "work-ppic",
     title: "PPIC Staff",
-    subtitle: "Pratama Abadi Industri",
+    subtitle: "PT. Universal Luggage Indonesia",
     category: "work",
     description: "Optimized production plans, managed raw materials, and streamlined multi-stage inventory systems.",
     tag: "Full-time",
@@ -139,7 +139,7 @@ export const PORTFOLIO_CARDS: PortfolioCard[] = [
   {
     id: "work-supervisor",
     title: "Outlet Supervisor",
-    subtitle: "Premium Franchise Operations",
+    subtitle: "Kedai K-Food Eommacil",
     category: "work",
     description: "Led shift supervisors, managed procurement lists, and audited cash and inventory balances daily.",
     tag: "Leadership",
@@ -353,7 +353,7 @@ export const PORTFOLIO_CARDS: PortfolioCard[] = [
   {
     id: "achieve-material",
     title: "Process Improvement",
-    subtitle: "Pratama Abadi Industri",
+    subtitle: "PT. Universal Luggage Indonesia",
     category: "achievements",
     description: "Restructured material buffers and inventory schedules, optimizing manufacturing efficiency and stock stability.",
     tag: "Efficiency Award",

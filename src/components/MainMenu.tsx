@@ -3,6 +3,7 @@ import { motion, useMotionValue, useSpring } from 'motion/react';
 import { PortfolioCategory } from '../types';
 import { Briefcase, Award, GraduationCap, Share2, Compass, Trophy, User, ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
 import { audioEngine } from '../utils/audioEngine';
+import { getImageTransformStyle, useCustomization } from '../context/CustomizationContext';
 
 interface MainMenuProps {
   categories: PortfolioCategory[];
@@ -46,9 +47,16 @@ export default function MainMenu({
   onSelectCategory,
   onOpenCategory,
 }: MainMenuProps) {
+  const { categoryTransforms, uiConfig } = useCustomization();
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeIndex = categories.findIndex((c) => c.id === activeCategoryId);
+
+  const packWidth = uiConfig?.carouselPackWidth ?? 230;
+  const packHeight = uiConfig?.carouselPackHeight ?? 340;
+  const packSpacing = uiConfig?.carouselSpacing ?? 24;
+  const carouselOffsetY = uiConfig?.carouselOffsetY ?? 0;
+  const tiltIntensity = uiConfig?.carouselTiltIntensity ?? 10;
 
   // Click & drag scroll state variables
   const [isDragging, setIsDragging] = useState(false);
@@ -317,21 +325,15 @@ export default function MainMenu({
           <ArrowRight size={16} strokeWidth={2.5} />
         </button>
 
-        {/* Carousel Tracks with Mouse drag & Touch swipe bindings */}
+        {/* Carousel Tracks with standard free horizontal sliding */}
         <div
           ref={scrollRef}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUpOrLeave}
-          onMouseLeave={handleMouseUpOrLeave}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
           onScroll={handleScroll}
-          onWheel={handleWheel}
-          className={`flex gap-6 overflow-x-auto py-10 px-12 md:px-[24%] lg:px-[35%] scrollbar-none snap-x snap-mandatory scroll-smooth w-full select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className="flex overflow-x-auto py-10 px-8 sm:px-12 md:px-[24%] lg:px-[35%] scrollbar-none snap-x snap-mandatory scroll-smooth w-full select-none cursor-pointer"
           style={{
             WebkitOverflowScrolling: 'touch',
+            gap: `${packSpacing}px`,
+            transform: `translateY(${carouselOffsetY}px)`,
           }}
         >
           {categories.map((cat, idx) => {
@@ -352,17 +354,14 @@ export default function MainMenu({
               <div
                 key={cat.id}
                 onClick={() => handleDeckClick(idx)}
-                className="snap-center shrink-0 w-52 sm:w-60 focus:outline-none focus:ring-0 select-none"
+                className="snap-center shrink-0 focus:outline-none focus:ring-0 select-none"
+                style={{ width: `${packWidth}px` }}
               >
-                <motion.div
-                  animate={{
-                    scale: isActive ? 1.08 : 0.88,
-                    y: isActive ? -8 : 10,
-                    filter: isActive ? 'blur(0px)' : 'blur(0.8px)',
-                    opacity: isActive ? 1 : 0.65,
-                  }}
-                  transition={{ type: 'spring', stiffness: 220, damping: 25 }}
-                  className={`relative aspect-[3/4.6] rounded-[24px] cursor-pointer p-4 bg-gradient-to-tr ${colorSchema} overflow-hidden shadow-xl hover:shadow-2xl border-2 border-white/40`}
+                <div
+                  style={{ minHeight: `${packHeight}px` }}
+                  className={`relative aspect-[3/4.6] rounded-[24px] cursor-pointer p-4 bg-gradient-to-tr ${colorSchema} overflow-hidden shadow-xl hover:shadow-2xl border-2 border-white/40 transition-all duration-300 ${
+                    isActive ? 'scale-102 opacity-100 translate-y-0' : 'scale-95 opacity-75 translate-y-2'
+                  }`}
                 >
                   
                   {/* Custom booster sleeve background illustration */}
@@ -370,7 +369,8 @@ export default function MainMenu({
                     <img
                       src={cat.imageUrl}
                       alt={`${cat.title} Cover Art`}
-                      className="absolute inset-0 w-full h-full object-contain p-3 z-0 pointer-events-none"
+                      className="absolute inset-0 w-full h-full z-0 pointer-events-none"
+                      style={getImageTransformStyle(categoryTransforms[cat.id])}
                       referrerPolicy="no-referrer"
                     />
                   )}
@@ -422,7 +422,7 @@ export default function MainMenu({
                     <div className="w-1.5 h-1.5 rounded-full bg-white/40" />
                   </div>
 
-                </motion.div>
+                </div>
               </div>
             );
           })}
@@ -508,7 +508,7 @@ export default function MainMenu({
                   <img
                     src={tearingCategory.imageUrl}
                     alt={`${tearingCategory.title} Inner Art`}
-                    className="absolute inset-0 w-full h-full object-cover z-0 opacity-95 filter drop-shadow-md"
+                    className="absolute inset-0 w-full h-full object-contain p-3 z-0 opacity-95 filter drop-shadow-md"
                     referrerPolicy="no-referrer"
                   />
                 )}
@@ -556,7 +556,7 @@ export default function MainMenu({
                   <img
                     src={tearingCategory.imageUrl}
                     alt="Booster Wrapper cover art"
-                    className="absolute inset-0 w-full h-full object-cover z-0 opacity-80 filter brightness-95"
+                    className="absolute inset-0 w-full h-full object-contain p-3 z-0 opacity-80 filter brightness-95"
                     referrerPolicy="no-referrer"
                   />
                 )}

@@ -3,6 +3,7 @@ import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { PortfolioCard, CardElement } from '../types';
 import { Flame, Droplet, Zap, Eye, Shield, Award, Sparkles, Send, Globe, ChevronRight } from 'lucide-react';
 import { audioEngine } from '../utils/audioEngine';
+import { getImageTransformStyle, useCustomization } from '../context/CustomizationContext';
 
 interface DigitalCardProps {
   card: PortfolioCard;
@@ -101,44 +102,79 @@ export const renderRarityBadge = (rarity: string) => {
 export default function DigitalCard({ card, onClick, featured = false }: DigitalCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
+  const { uiConfig } = useCustomization();
+
+  const tiltFactor = (uiConfig?.cardTiltSens ?? 100) / 100;
+  const tiltDeg = 16 * tiltFactor;
+  const glowMult = (uiConfig?.cardGlowStrength ?? 100) / 100;
 
   // Mouse physics translation using standard motion framework values
   const x = useMotionValue(0);
   const y = useMotionValue(0);
 
-  const rotateXSpring = useSpring(x, { stiffness: 200, damping: 20 });
-  const rotateYSpring = useSpring(y, { stiffness: 200, damping: 20 });
+  // Responsive spring physics for authentic card feel
+  const rotateXSpring = useSpring(x, { stiffness: 280, damping: 22 });
+  const rotateYSpring = useSpring(y, { stiffness: 280, damping: 22 });
 
-  // Map coordinate range relative to bounds
-  const rotateX = useTransform(rotateYSpring, [-0.5, 0.5], [12, -12]);
-  const rotateY = useTransform(rotateXSpring, [-0.5, 0.5], [-12, 12]);
+  // Map coordinate range relative to bounds (-0.5 to 0.5)
+  // Tilting up when mouse is at top (negative y -> positive rotateX)
+  const rotateX = useTransform(rotateYSpring, [-0.5, 0.5], [tiltDeg, -tiltDeg]);
+  const rotateY = useTransform(rotateXSpring, [-0.5, 0.5], [-tiltDeg, tiltDeg]);
 
-  // Specular sheen highlight coordinate mapping
-  const sheenX = useTransform(rotateYSpring, [-0.5, 0.5], ['0%', '100%']);
-  const sheenY = useTransform(rotateXSpring, [-0.5, 0.5], ['0%', '100%']);
+  // Specular sheen highlight coordinate mapping (hotspot tracks cursor exactly)
+  const sheenX = useTransform(rotateXSpring, [-0.5, 0.5], ['0%', '100%']);
+  const sheenY = useTransform(rotateYSpring, [-0.5, 0.5], ['0%', '100%']);
+
+  // Dynamic diagonal holographic light sweep offset
+  const glareOffset = useTransform(rotateXSpring, [-0.5, 0.5], ['-50%', '150%']);
 
   const details = getElementDetails(card.element);
   const ElementIcon = details.icon;
+  const isHolo = card.rarity === 'rare' || card.rarity === 'ultra-rare' || card.rarity === 'crown';
 
-  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+  const updateCoordinates = (clientX: number, clientY: number) => {
     if (!cardRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
     const width = rect.width;
     const height = rect.height;
-    const mouseX = event.clientX - rect.left;
-    const mouseY = event.clientY - rect.top;
+    const mouseX = clientX - rect.left;
+    const mouseY = clientY - rect.top;
 
     // Normalize coordinates (-0.5 to 0.5)
-    x.set((mouseX / width) - 0.5);
-    y.set((mouseY / height) - 0.5);
+    x.set(Math.max(-0.5, Math.min(0.5, (mouseX / width) - 0.5)));
+    y.set(Math.max(-0.5, Math.min(0.5, (mouseY / height) - 0.5)));
   };
 
-  const handleMouseEnter = () => {
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    updateCoordinates(event.clientX, event.clientY);
+  };
+
+  const handleMouseEnter = (event: React.MouseEvent<HTMLDivElement>) => {
     setIsHovered(true);
+    updateCoordinates(event.clientX, event.clientY);
     audioEngine.playCardHover();
   };
 
   const handleMouseLeave = () => {
+    setIsHovered(false);
+    x.set(0);
+    y.set(0);
+  };
+
+  const handleTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (event.touches.length > 0) {
+      updateCoordinates(event.touches[0].clientX, event.touches[0].clientY);
+    }
+  };
+
+  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    setIsHovered(true);
+    if (event.touches.length > 0) {
+      updateCoordinates(event.touches[0].clientX, event.touches[0].clientY);
+    }
+  };
+
+  const handleTouchEnd = () => {
     setIsHovered(false);
     x.set(0);
     y.set(0);
@@ -150,7 +186,12 @@ export default function DigitalCard({ card, onClick, featured = false }: Digital
   };
 
   // Determine foil/sparkle overlays based on rarity
-  const isHolo = card.rarity === 'rare' || card.rarity === 'ultra-rare' || card.rarity === 'crown';
+  const isCrownOrUltra = card.rarity === 'crown' || card.rarity === 'ultra-rare';
+
+  const cardWidth = uiConfig?.cardWidth ?? 288;
+  const cardHeight = uiConfig?.cardHeight ?? 410;
+  const cardCornerRadius = uiConfig?.cardCornerRadius ?? 16;
+  const cardArtHeight = uiConfig?.cardArtHeight ?? 176;
 
   return (
     <motion.div
@@ -158,38 +199,63 @@ export default function DigitalCard({ card, onClick, featured = false }: Digital
       onMouseMove={handleMouseMove}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      onTouchMove={handleTouchMove}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       onClick={handleCardClick}
       style={{
         rotateX,
         rotateY,
         transformStyle: 'preserve-3d',
+        width: `${cardWidth}px`,
+        height: `${cardHeight}px`,
+        borderRadius: `${cardCornerRadius}px`,
       }}
       whileHover={{ scale: 1.05 }}
-      whileTap={{ scale: 0.96 }}
-      className={`relative w-72 h-[410px] rounded-2xl cursor-pointer ${details.cardBg} border shadow-lg flex flex-col p-3 select-none transition-shadow duration-300 hover:shadow-2xl hover:shadow-sky-200/50 overflow-hidden`}
+      whileTap={{ scale: 0.97 }}
+      className={`relative cursor-pointer ${details.cardBg} border-2 shadow-lg flex flex-col p-3 select-none transition-shadow duration-300 hover:shadow-2xl hover:shadow-sky-300/40 overflow-hidden group`}
       id={`card-${card.id}`}
     >
-      {/* GLOW OVERLAYS & HOLOGRAPHIC REFLECTION EFFECTS */}
-      {isHolo && (
-        <motion.div
-          className="absolute inset-0 z-30 pointer-events-none mix-blend-color-dodge opacity-25"
-          style={{
-            background: `radial-gradient(circle at ${sheenX} ${sheenY}, rgba(255,255,255,0.9) 0%, rgba(200,220,255,0.4) 40%, transparent 80%)`,
-          }}
-        />
-      )}
+      {/* SIMULATED HOLOGRAPHIC SHINE OVERLAYS (REACTS TO CURSOR MOVEMENT ON ALL CARDS) */}
+      {/* 1. Dynamic Rainbow Prism Dispersion (Diffraction Grating) */}
+      <motion.div
+        className="absolute inset-0 z-30 pointer-events-none mix-blend-color-dodge transition-opacity duration-200"
+        style={{
+          opacity: isHovered ? (isCrownOrUltra ? 0.75 * glowMult : 0.5 * glowMult) : 0,
+          background: `radial-gradient(circle at ${sheenX} ${sheenY}, rgba(255,255,255,0.95) 0%, rgba(254,240,138,0.6) 15%, rgba(147,197,253,0.5) 30%, rgba(244,114,182,0.45) 45%, rgba(192,132,252,0.4) 60%, transparent 80%)`,
+        }}
+      />
+
+      {/* 2. Cursor-Tracking Specular Glare Diagonal Beam */}
+      <motion.div
+        className="absolute inset-[-50%] z-30 pointer-events-none mix-blend-overlay transition-opacity duration-200"
+        style={{
+          opacity: isHovered ? 0.65 * glowMult : 0,
+          transform: `translateX(${glareOffset}) rotate(25deg)`,
+          background: 'linear-gradient(90deg, transparent 30%, rgba(255,255,255,0.4) 46%, rgba(255,255,255,0.85) 50%, rgba(255,255,255,0.4) 54%, transparent 70%)',
+        }}
+      />
+
+      {/* 3. Multi-angle Iridescent Foil Tint */}
+      <motion.div
+        className="absolute inset-0 z-20 pointer-events-none mix-blend-soft-light transition-opacity duration-300"
+        style={{
+          opacity: isHovered ? (isCrownOrUltra ? 0.6 * glowMult : 0.35 * glowMult) : 0.1 * glowMult,
+          background: `conic-gradient(from 180deg at ${sheenX} ${sheenY}, #f43f5e, #f59e0b, #10b981, #06b6d4, #6366f1, #d946ef, #f43f5e)`,
+        }}
+      />
 
       {/* Holographic foil diagonal rainbow bands for Crown/Ultra-Rare cards */}
       {card.rarity === 'crown' && (
-        <div className="absolute inset-0 z-20 pointer-events-none opacity-20 bg-[linear-gradient(135deg,rgba(255,0,0,0.15),rgba(255,165,0,0.15),rgba(255,255,0,0.15),rgba(0,128,0,0.15),rgba(0,0,255,0.15),rgba(75,0,130,0.15),rgba(238,130,238,0.15))] bg-[length:400%_400%] animate-[sweep_12s_linear_infinite]" />
+        <div className="absolute inset-0 z-20 pointer-events-none opacity-25 bg-[linear-gradient(135deg,rgba(255,0,0,0.2),rgba(255,165,0,0.2),rgba(255,255,0,0.2),rgba(0,128,0,0.2),rgba(0,0,255,0.2),rgba(75,0,130,0.2),rgba(238,130,238,0.2))] bg-[length:400%_400%] animate-[sweep_12s_linear_infinite]" />
       )}
 
       {card.rarity === 'ultra-rare' && (
-        <div className="absolute inset-0 z-20 pointer-events-none opacity-15 bg-[linear-gradient(45deg,rgba(56,189,248,0.2),rgba(139,92,246,0.2),rgba(244,63,94,0.2))] bg-[length:300%_300%] animate-[sweep_8s_ease_infinite]" />
+        <div className="absolute inset-0 z-20 pointer-events-none opacity-20 bg-[linear-gradient(45deg,rgba(56,189,248,0.25),rgba(139,92,246,0.25),rgba(244,63,94,0.25))] bg-[length:300%_300%] animate-[sweep_8s_ease_infinite]" />
       )}
 
       {/* CARD FRAME HEADER: Stage / Name / HP / Element */}
-      <div className="flex justify-between items-start mb-1.5 z-10" style={{ transform: 'translateZ(15px)' }}>
+      <div className="flex justify-between items-start mb-1.5 z-10" style={{ transform: 'translateZ(18px)' }}>
         <div className="flex flex-col">
           {card.stage && (
             <span className="text-[9px] font-bold text-slate-500 tracking-wider uppercase drop-shadow-sm leading-none mb-0.5">
@@ -215,14 +281,15 @@ export default function DigitalCard({ card, onClick, featured = false }: Digital
 
       {/* CARD ART / ILLUSTRATION CONTAINER */}
       <div
-        className="relative w-full h-44 rounded-xl overflow-hidden border border-slate-200/60 shadow-inner bg-slate-900 flex items-center justify-center group mb-2"
-        style={{ transform: 'translateZ(10px)' }}
+        className="relative w-full rounded-xl overflow-hidden border border-slate-200/60 shadow-inner bg-slate-900 flex items-center justify-center group mb-2"
+        style={{ transform: 'translateZ(10px)', height: `${cardArtHeight}px` }}
       >
         {card.imageUrl ? (
           <img
             src={card.imageUrl}
             alt={card.title}
-            className="absolute inset-0 w-full h-full object-cover z-0 transition-transform duration-300 group-hover:scale-105 pointer-events-none"
+            className="absolute inset-0 w-full h-full pointer-events-none transition-transform duration-300 group-hover:scale-105"
+            style={getImageTransformStyle(card.imageTransform)}
             referrerPolicy="no-referrer"
           />
         ) : (

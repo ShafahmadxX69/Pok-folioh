@@ -1,9 +1,10 @@
-import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useRef, useState } from 'react';
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { PortfolioCard } from '../types';
 import { X, Sparkles, ExternalLink, Calendar, Cpu, Briefcase, Trophy, ChevronRight, Share2, Mail } from 'lucide-react';
 import { getElementDetails, renderRarityBadge } from './DigitalCard';
 import { audioEngine } from '../utils/audioEngine';
+import { getImageTransformStyle, useCustomization } from '../context/CustomizationContext';
 
 interface CardDetailModalProps {
   card: PortfolioCard | null;
@@ -12,6 +13,47 @@ interface CardDetailModalProps {
 
 export default function CardDetailModal({ card, onClose }: CardDetailModalProps) {
   if (!card) return null;
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [isHovered, setIsHovered] = useState(false);
+  const { uiConfig } = useCustomization();
+
+  // Framer Motion tilt physics
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+
+  const rotateXSpring = useSpring(x, { stiffness: 280, damping: 22 });
+  const rotateYSpring = useSpring(y, { stiffness: 280, damping: 22 });
+
+  const rotateX = useTransform(rotateYSpring, [-0.5, 0.5], [16, -16]);
+  const rotateY = useTransform(rotateXSpring, [-0.5, 0.5], [-16, 16]);
+
+  const sheenX = useTransform(rotateXSpring, [-0.5, 0.5], ['0%', '100%']);
+  const sheenY = useTransform(rotateYSpring, [-0.5, 0.5], ['0%', '100%']);
+  const glareOffset = useTransform(rotateXSpring, [-0.5, 0.5], ['-50%', '150%']);
+
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const width = rect.width;
+    const height = rect.height;
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+
+    x.set(Math.max(-0.5, Math.min(0.5, (mouseX / width) - 0.5)));
+    y.set(Math.max(-0.5, Math.min(0.5, (mouseY / height) - 0.5)));
+  };
+
+  const handleMouseEnter = () => {
+    setIsHovered(true);
+    audioEngine.playCardHover();
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovered(false);
+    x.set(0);
+    y.set(0);
+  };
 
   const details = getElementDetails(card.element);
   const ElementIcon = details.icon;
@@ -44,10 +86,11 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
         {/* Modal body container */}
         <motion.div
           initial={{ scale: 0.9, opacity: 0, y: 30 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
+          animate={{ scale: (uiConfig?.modalScale ?? 100) / 100, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 20 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="relative w-full max-w-4xl bg-white/95 backdrop-blur-xl rounded-3xl overflow-hidden shadow-2xl border border-slate-200/80 max-h-[90vh] flex flex-col md:flex-row z-10"
+          style={{ maxWidth: `${uiConfig?.modalWidth ?? 896}px` }}
+          className="relative w-full bg-white/95 backdrop-blur-xl rounded-3xl overflow-hidden shadow-2xl border border-slate-200/80 max-h-[90vh] flex flex-col md:flex-row z-10"
         >
           {/* Top-Right Absolute Close Trigger */}
           <button
@@ -69,24 +112,51 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
               <span>HOLO SPECTRAL LOG</span>
             </div>
 
-            {/* Simulated Card floating inside Detail view */}
+            {/* Simulated Card floating inside Detail view with interactive mouse-tracking tilt & holo shine */}
             <motion.div
-              animate={{
-                y: [0, -8, 0],
-                rotateZ: [-1, 1, -1]
+              ref={cardRef}
+              onMouseMove={handleMouseMove}
+              onMouseEnter={handleMouseEnter}
+              onMouseLeave={handleMouseLeave}
+              style={{
+                rotateX,
+                rotateY,
+                transformStyle: 'preserve-3d',
               }}
-              transition={{
-                duration: 6,
-                repeat: Infinity,
-                ease: "easeInOut"
-              }}
-              className="relative py-4"
+              whileHover={{ scale: 1.04 }}
+              className="relative py-4 cursor-pointer select-none"
             >
               <div
-                className={`w-64 h-[364px] rounded-2xl ${details.cardBg} border-2 border-slate-200/80 shadow-2xl flex flex-col p-3 relative overflow-hidden`}
+                className={`w-64 h-[364px] rounded-2xl ${details.cardBg} border-2 border-slate-200/90 shadow-2xl flex flex-col p-3 relative overflow-hidden group`}
               >
+                {/* Simulated Holographic Shine Overlay */}
+                <motion.div
+                  className="absolute inset-0 z-30 pointer-events-none mix-blend-color-dodge transition-opacity duration-200"
+                  style={{
+                    opacity: isHovered ? 0.75 : 0.2,
+                    background: `radial-gradient(circle at ${sheenX} ${sheenY}, rgba(255,255,255,0.95) 0%, rgba(254,240,138,0.5) 18%, rgba(147,197,253,0.45) 35%, rgba(244,114,182,0.4) 50%, rgba(192,132,252,0.35) 65%, transparent 80%)`,
+                  }}
+                />
+
+                <motion.div
+                  className="absolute inset-[-50%] z-30 pointer-events-none mix-blend-overlay transition-opacity duration-200"
+                  style={{
+                    opacity: isHovered ? 0.7 : 0,
+                    transform: `translateX(${glareOffset}) rotate(25deg)`,
+                    background: 'linear-gradient(90deg, transparent 30%, rgba(255,255,255,0.4) 46%, rgba(255,255,255,0.85) 50%, rgba(255,255,255,0.4) 54%, transparent 70%)',
+                  }}
+                />
+
+                <motion.div
+                  className="absolute inset-0 z-20 pointer-events-none mix-blend-soft-light transition-opacity duration-300"
+                  style={{
+                    opacity: isHovered ? 0.5 : 0.1,
+                    background: `conic-gradient(from 180deg at ${sheenX} ${sheenY}, #f43f5e, #f59e0b, #10b981, #06b6d4, #6366f1, #d946ef, #f43f5e)`,
+                  }}
+                />
+
                 {/* Visual Header */}
-                <div className="flex justify-between items-start mb-2">
+                <div className="flex justify-between items-start mb-2 z-10" style={{ transform: 'translateZ(14px)' }}>
                   <div className="flex flex-col">
                     <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-0.5">{card.stage || "BASIC"}</span>
                     <span className="text-sm font-extrabold text-slate-800 tracking-tight leading-none truncate w-[140px]">{card.title}</span>
@@ -107,7 +177,8 @@ export default function CardDetailModal({ card, onClose }: CardDetailModalProps)
                     <img
                       src={card.imageUrl}
                       alt={card.title}
-                      className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                      style={getImageTransformStyle(card.imageTransform)}
                       referrerPolicy="no-referrer"
                     />
                   ) : (

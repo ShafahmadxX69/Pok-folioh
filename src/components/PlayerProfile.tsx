@@ -3,12 +3,14 @@ import { motion } from 'motion/react';
 import { PlayerProfile as BaseProfile } from '../types';
 import { Trophy, Award, Briefcase, Zap, Star, ShieldCheck, Heart, UserCheck, Flame } from 'lucide-react';
 import { audioEngine } from '../utils/audioEngine';
+import { getImageTransformStyle, useCustomization } from '../context/CustomizationContext';
 
 interface PlayerProfileProps {
   profile: BaseProfile;
 }
 
 export default function PlayerProfile({ profile }: PlayerProfileProps) {
+  const { avatarTransform } = useCustomization();
   const [level, setLevel] = useState(profile.level);
   const [exp, setExp] = useState(profile.exp);
   const [hasClaimedToday, setHasClaimedToday] = useState(false);
@@ -55,11 +57,22 @@ export default function PlayerProfile({ profile }: PlayerProfileProps) {
             
             {/* Custom high contrast picture framing */}
             <div className="relative w-32 h-32 rounded-full overflow-hidden border-4 border-white shadow-xl bg-slate-100 flex items-center justify-center">
-              {/* Minimalist illustration representing the candidate */}
-              <div className="absolute inset-0 bg-gradient-to-tr from-sky-200 via-indigo-200 to-amber-100" />
-              <div className="z-10 flex flex-col items-center mt-3">
-                <UserCheck size={64} className="text-indigo-600/90 filter drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)]" />
-              </div>
+              {profile.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.name}
+                  className="w-full h-full z-10"
+                  style={getImageTransformStyle(avatarTransform)}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <>
+                  <div className="absolute inset-0 bg-gradient-to-tr from-sky-200 via-indigo-200 to-amber-100" />
+                  <div className="z-10 flex flex-col items-center mt-3">
+                    <UserCheck size={64} className="text-indigo-600/90 filter drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)]" />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Level Badge Badge */}
